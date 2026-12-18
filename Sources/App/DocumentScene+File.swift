@@ -46,7 +46,9 @@ extension DocumentScene {
         let opened: Document
         do {
             opened = try store.open(path: url)
+            Diagnostics.log("load \(url.lastPathComponent) ok chars=\(opened.content.count)")
         } catch {
+            Diagnostics.log("load \(url.lastPathComponent) FAILED \(error)")
             openError = "\(url.lastPathComponent)：文件不存在，或编码无法识别（支持 UTF-8 / GBK / UTF-16）"
             return
         }

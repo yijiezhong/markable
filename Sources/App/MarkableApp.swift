@@ -191,6 +191,8 @@ struct MarkableApp: App {
         // 由 AppDelegate 把它剥离（见 `configureHelpMenu`）。
         CommandGroup(replacing: .help) {
             Button("Markable 帮助…") { HelpWindowController.shared.show() }
+            Divider()
+            Button("导出诊断信息…") { Diagnostics.exportWithPanel() }
         }
 
         // ── 视图：工具栏与导航 ──
@@ -293,6 +295,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        // 命令行导出诊断包（便于自动化/排障）：Markable --export-diagnostics <out.zip>
+        if let index = CommandLine.arguments.firstIndex(of: "--export-diagnostics"),
+           index + 1 < CommandLine.arguments.count {
+            let url = URL(fileURLWithPath: CommandLine.arguments[index + 1])
+            let ok = Diagnostics.export(to: url)
+            print(ok ? "diagnostics exported: \(url.path)" : "diagnostics export FAILED")
+            NSApp.terminate(nil)
+            return
+        }
+        Diagnostics.install()
         migrateLegacyDefaultsIfNeeded()
         configureHelpMenu()
         configureSystemEditItemCleanup()

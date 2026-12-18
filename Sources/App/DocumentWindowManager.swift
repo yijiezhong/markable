@@ -59,6 +59,7 @@ final class DocumentWindowManager: NSObject {
     /// 打开一个文档：同一文件 → 切到它的标签；有空标签 → 用它；否则**新开标签页**。
     /// 决策逻辑抽在 `WindowTabPolicy`（纯函数，单测覆盖）。
     func open(_ url: URL) {
+        Diagnostics.log("open \(url.lastPathComponent) entries=\(entries.count)")
         let target = url.standardizedFileURL
 
         switch WindowTabPolicy.decide(existingURLs: entries.map(\.url), opening: target) {
@@ -141,6 +142,7 @@ final class DocumentWindowManager: NSObject {
 
     /// 新建标签页（`url` 为 nil 时是空白标签）。
     func newTab(url: URL? = nil) {
+        Diagnostics.log("newTab \(url?.lastPathComponent ?? "nil") entries=\(entries.count)")
         // 宿主只从**文档窗口**里选。`NSApp.keyWindow` 可能是设置窗口 / 帮助窗口 / 保存面板，
         // 它们的 `tabbingIdentifier` 与文档窗口不同；把文档窗口并进它们的标签组会造成
         // 窗口所有权冲突 → `objc_release` 野指针崩溃。
@@ -170,6 +172,9 @@ final class DocumentWindowManager: NSObject {
         // 关闭前先移出标签组（原因见 `windowWillClose` 的注释）：窗口对象会被
         // `closedWindows` 保留强引用，留在组里会让 AppKit 之后遍历到已关闭的窗口而断言崩溃。
         target?.tabbingMode = .disallowed
+        // 同上：关闭前就停掉鼠标事件路由（windowWillClose 里也会再设一次）
+        target?.ignoresMouseEvents = true
+        target?.acceptsMouseMovedEvents = false
         target?.performClose(nil)
     }
 
@@ -217,6 +222,7 @@ final class DocumentWindowManager: NSObject {
 
     @objc private func windowWillClose(_ note: Notification) {
         guard let window = note.object as? NSWindow else { return }
+        Diagnostics.log("windowWillClose title=\(window.title) entries=\(entries.count)")
         guard let index = entries.firstIndex(where: { $0.window === window }) else { return }
         // 关闭前先把窗口移出标签组。
         //
@@ -226,6 +232,16 @@ final class DocumentWindowManager: NSObject {
         // 触发 `NSWindowStackController _selectedWindow` 断言中断（macOS 27 实测 3 次，
         // 崩溃报告 2026-11-19 / 11-22 / 11-25）。
         window.tabbingMode = .disallowed
+        // 关闭的窗口不再接收任何鼠标事件（含 hover / 滚轮）。
+        // macOS 27 的 SwiftUI 存在已知问题：窗口关闭后 SwiftUI 的 responder 树里可能残留
+        // 已失效的 NSViewResponder，之后 hover / scroll wheel 的 hitTest 会访问它
+        // （崩溃栈：NSHostingView.hitTest → PlatformHitTestingManager.hitTest →
+        //  NSViewResponder.containsGlobalPoints → MainActor.assumeIsolated；
+        //  与 GitHub cmux#8952 描述的 macOS 27 SwiftUI use-after-free 同族）。
+        // 我们的窗口对象被 closedWindows 保留，但 SwiftUI 内部树不受我们控制；
+        // 关掉该窗口的鼠标事件路由，AppKit 就不会再对它做 hitTest。
+        window.ignoresMouseEvents = true
+        window.acceptsMouseMovedEvents = false
         // 记住"关闭前是否最大化"，下次启动据此决定
         settings.windowMaximized = isMaximized(window)
         closedWindows.append(window)      // 保命：绝不在关闭时释放（见上）
