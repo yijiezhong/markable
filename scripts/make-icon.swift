@@ -5,7 +5,8 @@
 //   swift scripts/make-icon.swift <输出.png> --no-bar   # 无竖条（关于窗口动态闪烁的底图）
 //
 // 规则来源：~/PARA/8.Code/AICode/Stoic/docs/图标绘制规则.md
-// 风格：渐变圆角方块（色系按 app 区分，查登记表选未占用色）+ 白色粗体字母 + 右侧半透明竖条（命令行光标）。
+// 风格：渐变圆角方块（配色按《图标绘制规则》v1.3：Pantone 年度色、明亮鲜艳、避让已占用色系）
+//       + 白色粗体字母 + 右侧半透明竖条（命令行光标）。
 // 硬避坑：颜色用 sRGB；NSGradient angle 0=左→右、270=上→下；lockFocus 在 Retina
 // 下输出 2048，再用 sips 缩回 1024；改参数重新绘制，不修补位图。
 
@@ -32,10 +33,12 @@ NSGraphicsContext.saveGraphicsState()
 clipPath.addClip()
 
 // 1) 基底：垂直渐变（顶亮底暗）—— sRGB 颜色，角度 270 = 从上到下
-// 色系：每个 app 用不同颜色（查《App 图标登记表》避开已占用色系）。
-// Markable 用「翡翠绿」：顶 #34D399 → 底 #047857（番茄红已归 Stoic 等）。
-let top = NSColor(srgbRed: 0.204, green: 0.827, blue: 0.600, alpha: 1)  // #34D399
-let bottom = NSColor(srgbRed: 0.016, green: 0.471, blue: 0.341, alpha: 1) // #047857
+// 配色（《App 图标绘制规则》v1.3 第八节）：从 Pantone 年度色中选明亮鲜艳的
+// （HSV S ≥ 55、V ≥ 70），并避开登记表「已占用的色系」。
+// Markable：Pantone 2010 Turquoise #45B5AA（S 62 / V 71）；
+// 底色 = 同色相压暗 V×0.55 → #45B5AA × 0.55 = #26645E。
+let top = NSColor(srgbRed: 0x45 / 255, green: 0xB5 / 255, blue: 0xAA / 255, alpha: 1)    // #45B5AA
+let bottom = NSColor(srgbRed: 0x26 / 255, green: 0x64 / 255, blue: 0x5E / 255, alpha: 1) // #26645E
 NSGradient(starting: top, ending: bottom)?.draw(in: rect, angle: 270)
 
 // 2) 横向暗化（右暗）：左透明 → 右黑 5%，角度 0 = 左→右
