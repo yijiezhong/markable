@@ -1,86 +1,135 @@
-// make-icon.swift —— 生成 Markable 的应用图标（1024×1024 PNG）。
-// 用法：swift scripts/make-icon.swift <输出.png>
+// make-icon.swift —— 按《App 图标绘制规则》生成 Markable 的应用图标（1024×1024 PNG）。
 //
-// 设计：macOS 风格圆角矩形（留白 + 半径按 Big Sur 规范），深蓝→青蓝渐变，
-// 中央白色衬线感 "M" 与一条书脊线，表达"Markdown 阅读器"。
+// 用法：
+//   swift scripts/make-icon.swift <输出.png>            # 带右侧竖条（主图）
+//   swift scripts/make-icon.swift <输出.png> --no-bar   # 无竖条（关于窗口动态闪烁的底图）
+//
+// 规则来源：~/PARA/8.Code/AICode/Stoic/docs/图标绘制规则.md
+// 风格：渐变圆角方块（色系按 app 区分，查登记表选未占用色）+ 白色粗体字母 + 右侧半透明竖条（命令行光标）。
+// 硬避坑：颜色用 sRGB；NSGradient angle 0=左→右、270=上→下；lockFocus 在 Retina
+// 下输出 2048，再用 sips 缩回 1024；改参数重新绘制，不修补位图。
 
 import AppKit
-import CoreGraphics
+import CoreText
 
 let arguments = CommandLine.arguments
 guard arguments.count >= 2 else {
-    FileHandle.standardError.write(Data("用法：swift make-icon.swift <输出.png>\n".utf8))
+    FileHandle.standardError.write(Data("用法：swift make-icon.swift <输出.png> [--no-bar]\n".utf8))
     exit(2)
 }
 let outputPath = arguments[1]
+let drawBar = !arguments.contains("--no-bar")
 
-let canvas: CGFloat = 1024
-// Big Sur+ 规范：图标主体约 824×824，居中，圆角半径约 185
-let inset: CGFloat = 100
-let body = CGRect(x: inset, y: inset, width: canvas - inset * 2, height: canvas - inset * 2)
-let radius: CGFloat = body.width * 0.2237
+let S: CGFloat = 1024
+let image = NSImage(size: NSSize(width: S, height: S))
+image.lockFocus()
+NSGraphicsContext.current?.imageInterpolation = .high
 
-guard let rep = NSBitmapImageRep(
-    bitmapDataPlanes: nil,
-    pixelsWide: Int(canvas), pixelsHigh: Int(canvas),
-    bitsPerSample: 8, samplesPerPixel: 4,
-    hasAlpha: true, isPlanar: false,
-    colorSpaceName: .deviceRGB,
-    bytesPerRow: 0, bitsPerPixel: 0
-) else {
-    FileHandle.standardError.write(Data("无法创建位图\n".utf8))
-    exit(1)
-}
+let rect = NSRect(x: 100, y: 100, width: 824, height: 824)
+let clipPath = NSBezierPath(roundedRect: rect, xRadius: 230, yRadius: 230)
 
-guard let context = NSGraphicsContext(bitmapImageRep: rep) else {
-    FileHandle.standardError.write(Data("无法创建绘图上下文\n".utf8))
-    exit(1)
-}
 NSGraphicsContext.saveGraphicsState()
-NSGraphicsContext.current = context
+clipPath.addClip()
 
-// 圆角矩形裁剪
-let clip = NSBezierPath(roundedRect: body, xRadius: radius, yRadius: radius)
-clip.addClip()
+// 1) 基底：垂直渐变（顶亮底暗）—— sRGB 颜色，角度 270 = 从上到下
+// 色系：每个 app 用不同颜色（查《App 图标登记表》避开已占用色系）。
+// Markable 用「翡翠绿」：顶 #34D399 → 底 #047857（番茄红已归 Stoic 等）。
+let top = NSColor(srgbRed: 0.204, green: 0.827, blue: 0.600, alpha: 1)  // #34D399
+let bottom = NSColor(srgbRed: 0.016, green: 0.471, blue: 0.341, alpha: 1) // #047857
+NSGradient(starting: top, ending: bottom)?.draw(in: rect, angle: 270)
 
-// 渐变底：深蓝 → 青蓝
-let gradient = NSGradient(colors: [
-    NSColor(srgbRed: 0.101, green: 0.286, blue: 0.796, alpha: 1),   // #1A49CB
-    NSColor(srgbRed: 0.055, green: 0.647, blue: 0.914, alpha: 1),   // #0EA5E9
-])!
-gradient.draw(in: body, angle: -70)
+// 2) 横向暗化（右暗）：左透明 → 右黑 5%，角度 0 = 左→右
+NSGradient(colors: [NSColor.black.withAlphaComponent(0), NSColor.black.withAlphaComponent(0.05)])!
+    .draw(in: rect, angle: 0)
 
-// 顶部高光
-NSColor.white.withAlphaComponent(0.12).setFill()
-NSBezierPath(roundedRect: body.insetBy(dx: 0, dy: body.height * 0.62), xRadius: radius, yRadius: radius).fill()
+// 3) 左上高光：中心 (280, 744)、半径 340，白 α 0.26 → 0
+NSGradient(colors: [NSColor.white.withAlphaComponent(0.26), NSColor.white.withAlphaComponent(0)])!
+    .draw(fromCenter: NSPoint(x: 280, y: 744), radius: 0,
+          toCenter: NSPoint(x: 280, y: 744), radius: 340, options: [])
 
-// 书脊：左侧一条半透明竖条
-NSColor.white.withAlphaComponent(0.22).setFill()
-let spine = CGRect(x: body.minX + body.width * 0.13,
-                   y: body.minY + body.height * 0.20,
-                   width: body.width * 0.055,
-                   height: body.height * 0.60)
-NSBezierPath(roundedRect: spine, xRadius: spine.width / 2, yRadius: spine.width / 2).fill()
+// 4) 底部线性内阴影：全高，顶透明 → 底黑 18%
+NSGradient(colors: [NSColor.black.withAlphaComponent(0), NSColor.black.withAlphaComponent(0.18)])!
+    .draw(in: rect, angle: 270)
 
-// 字母 "M"
+// 5) 内描边：3px，白 α 0.30，圆角 228.5（inset 1.5）
+NSGraphicsContext.restoreGraphicsState()
+NSGraphicsContext.saveGraphicsState()
+clipPath.addClip()
+let inside = NSBezierPath(roundedRect: rect.insetBy(dx: 1.5, dy: 1.5), xRadius: 228.5, yRadius: 228.5)
+NSColor.white.withAlphaComponent(0.30).setStroke()
+inside.lineWidth = 3
+inside.stroke()
+
+// 6) 字母 M：白色 heavy，阴影 blur 24 / offset (10, −16) / 黑 α 0.50
+//    规则：字形高度约 300px；白色 bbox 中心 (475, 512)（水平略偏左给竖条让位）。
+//    用 CoreText 的 glyph path bounds 取墨迹 bbox（不是行高框），据此精确居中。
 let letter = "M"
-let font = NSFont.systemFont(ofSize: body.height * 0.52, weight: .bold)
-let attributes: [NSAttributedString.Key: Any] = [
-    .font: font,
-    .foregroundColor: NSColor.white,
-]
-let textSize = (letter as NSString).size(withAttributes: attributes)
-let textOrigin = NSPoint(
-    x: body.midX - textSize.width / 2 + body.width * 0.04,
-    y: body.midY - textSize.height / 2 + body.height * 0.01
-)
-(letter as NSString).draw(at: textOrigin, withAttributes: attributes)
+var fontSize: CGFloat = 430
+func inkBounds(_ size: CGFloat) -> CGRect {
+    let attributed = NSAttributedString(string: letter, attributes: [
+        .font: NSFont.systemFont(ofSize: size, weight: .heavy),
+        .foregroundColor: NSColor.white,
+    ])
+    let line = CTLineCreateWithAttributedString(attributed)
+    return CTLineGetBoundsWithOptions(line, .useGlyphPathBounds)
+}
 
+var ink = inkBounds(fontSize)
+// 字形高度目标 300px（规则：换字母时先改字号让字形高度约 300px）
+if ink.height > 0 {
+    fontSize *= 300 / ink.height
+    ink = inkBounds(fontSize)
+}
+// 宽字母（M）在高 300 时会宽到 328px，右缘 (475+164=639) 会压到竖条 (x 634–670)。
+// 规则要求「竖条与字母无重叠」：把字号再缩到右缘距竖条 4px（ink 宽 ≤ 310px）。
+let maxInkWidth: CGFloat = (634 - 4 - 475) * 2
+if ink.width > maxInkWidth {
+    fontSize *= maxInkWidth / ink.width
+    ink = inkBounds(fontSize)
+}
+let font = NSFont.systemFont(ofSize: fontSize, weight: .heavy)
+let title = NSAttributedString(string: letter, attributes: [.font: font, .foregroundColor: NSColor.white])
+
+let shadow = NSShadow()
+shadow.shadowColor = NSColor.black.withAlphaComponent(0.50)
+shadow.shadowBlurRadius = 24
+shadow.shadowOffset = NSSize(width: 10, height: -16)
+
+NSGraphicsContext.saveGraphicsState()
+shadow.set()
+// 把 ink bbox 中心放到 (475, 512)
+title.draw(at: NSPoint(x: 475 - ink.midX, y: 512 - ink.midY))
 NSGraphicsContext.restoreGraphicsState()
 
-guard let png = rep.representation(using: .png, properties: [:]) else {
+if drawBar {
+    // 7) 竖条：x 634–670（宽 36）、y 250–760（高 510），圆角 18，白 α 0.50
+    let barRect = NSRect(x: 634, y: 1024 - 760, width: 36, height: 510)
+    let bar = NSBezierPath(roundedRect: barRect, xRadius: 18, yRadius: 18)
+    NSColor.white.withAlphaComponent(0.50).setFill()
+    bar.fill()
+}
+
+NSGraphicsContext.restoreGraphicsState()
+image.unlockFocus()
+
+guard let tiff = image.tiffRepresentation, let rep = NSBitmapImageRep(data: tiff),
+      let png = rep.representation(using: .png, properties: [:]) else {
     FileHandle.standardError.write(Data("PNG 编码失败\n".utf8))
     exit(1)
 }
-try png.write(to: URL(fileURLWithPath: outputPath))
-print("已生成图标：\(outputPath)")
+let url = URL(fileURLWithPath: outputPath)
+try png.write(to: url)
+
+// Retina 下 lockFocus 输出 2048，sips 缩回 1024
+let sips = Process()
+sips.executableURL = URL(fileURLWithPath: "/usr/bin/sips")
+sips.arguments = ["-z", "1024", "1024", outputPath, "--out", outputPath]
+sips.standardOutput = FileHandle.nullDevice
+sips.standardError = FileHandle.nullDevice
+try sips.run()
+sips.waitUntilExit()
+guard sips.terminationStatus == 0 else {
+    FileHandle.standardError.write(Data("sips 缩放失败\n".utf8))
+    exit(1)
+}
+print("written \(outputPath) (\(drawBar ? "bar" : "no-bar")) font=\(Int(fontSize)) ink=\(Int(ink.width))x\(Int(ink.height))")

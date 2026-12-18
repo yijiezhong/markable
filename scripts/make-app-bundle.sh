@@ -94,6 +94,13 @@ if swift "$SCRIPT_DIR/make-icon.swift" "$ICON_SRC" >/dev/null 2>&1; then
   else
     echo "⚠️ iconutil 生成失败，使用默认图标"
   fi
+  # 关于窗口的动态图标：无竖条底图 + SwiftUI 竖条闪烁（《App 图标绘制规则》第四节）
+  NOBAR="$TMP/AppIconNoBar.png"
+  if swift "$SCRIPT_DIR/make-icon.swift" "$NOBAR" --no-bar >/dev/null 2>&1; then
+    cp "$NOBAR" "$APP/Contents/Resources/AppIconNoBar.png"
+    cp "$ICON_SRC" "$APP/Contents/Resources/AppIcon1024.png"
+    echo "✅ 动态图标底图 AppIconNoBar.png 已嵌入 Resources"
+  fi
 else
   echo "⚠️ 图标生成失败，使用默认图标"
 fi

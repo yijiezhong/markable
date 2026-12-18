@@ -43,23 +43,48 @@ final class AboutWindowController: NSObject {
     }
 }
 
-private struct AboutView: View {
-    /// 应用图标（无 bundle 直接运行时可退回一个占位图形）。
-    private var appIcon: Image {
-        if let icon = NSApp.applicationIconImage {
-            return Image(nsImage: icon)
+/// 关于窗口的动态图标（《App 图标绘制规则》第四节）：
+/// 用 AppIconNoBar.png 作底图，在竖条位置叠一个白色 α 0.5 的圆角矩形，
+/// TimelineView 每 0.5 秒硬切亮灭（像终端光标，不是淡入淡出）。
+/// 位置/尺寸按 96×96 图标：竖条 3.4 × 47.9，offset(x: 13.1, y: −0.7)。
+private struct AnimatedAppIcon: View {
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 0.5)) { context in
+            let on = Int(context.date.timeIntervalSince1970 * 2) % 2 == 0
+            ZStack {
+                if let url = Bundle.main.url(forResource: "AppIconNoBar", withExtension: "png"),
+                   let image = NSImage(contentsOf: url) {
+                    Image(nsImage: image)
+                        .resizable()
+                        .interpolation(.high)
+                } else if let icon = NSApp.applicationIconImage {
+                    // 无 bundle 直接运行时（swift run）退回静态图标
+                    Image(nsImage: icon)
+                        .resizable()
+                        .interpolation(.high)
+                } else {
+                    Image(systemName: "book")
+                        .resizable()
+                        .scaledToFit()
+                        .padding(12)
+                }
+                RoundedRectangle(cornerRadius: 1.7)
+                    .fill(Color.white.opacity(on ? 0.5 : 0))
+                    .frame(width: 3.4, height: 47.9)
+                    .offset(x: 13.1, y: -0.7)
+            }
+            .frame(width: 96, height: 96)
         }
-        return Image(systemName: "book")
+        .frame(width: 96, height: 96)
     }
+}
 
+private struct AboutView: View {
     var body: some View {
         // 版式（自上而下）：图标 → Markable（24pt 加粗）→ 版本号 → 说明 → © 钟义杰（最后一行）。
         // 其余文字统一 16pt 常规；窗口固定浅色底，文字纯黑。
         VStack(spacing: 10) {
-            appIcon
-                .resizable()
-                .interpolation(.high)
-                .frame(width: 84, height: 84)
+            AnimatedAppIcon()
 
             Text("Markable")
                 .font(.system(size: 24, weight: .bold))
