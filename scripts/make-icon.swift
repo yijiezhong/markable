@@ -80,15 +80,20 @@ if ink.height > 0 {
     fontSize *= 300 / ink.height
     ink = inkBounds(fontSize)
 }
-// 宽字母（M）在高 300 时会宽到 328px，右缘 (475+164=639) 会压到竖条 (x 634–670)。
-// 规则要求「竖条与字母无重叠」：把字号再缩到右缘距竖条 4px（ink 宽 ≤ 310px）。
-let maxInkWidth: CGFloat = (634 - 4 - 475) * 2
-if ink.width > maxInkWidth {
-    fontSize *= maxInkWidth / ink.width
+// 宽字母（M）在高 300 时会宽到 328px，既压到竖条又不居中。
+// 规则要求：竖条固定在 x 634–670、竖条与字母无重叠、**字母+竖条组合中心 = 512**。
+// 于是：字母右缘 = 634 − 4（gap）= 630；组合左缘 = 2×512 − 670 = 354
+// → 字母 bbox 354–630（宽 276，中心 492），按它缩字号。
+let targetRight: CGFloat = 634 - 4
+let targetLeft: CGFloat = 2 * 512 - 670
+let targetInkWidth = targetRight - targetLeft
+if ink.width > targetInkWidth {
+    fontSize *= targetInkWidth / ink.width
     ink = inkBounds(fontSize)
 }
 let font = NSFont.systemFont(ofSize: fontSize, weight: .heavy)
 let title = NSAttributedString(string: letter, attributes: [.font: font, .foregroundColor: NSColor.white])
+let titleLine = CTLineCreateWithAttributedString(title)
 
 let shadow = NSShadow()
 shadow.shadowColor = NSColor.black.withAlphaComponent(0.50)
@@ -97,8 +102,14 @@ shadow.shadowOffset = NSSize(width: 10, height: -16)
 
 NSGraphicsContext.saveGraphicsState()
 shadow.set()
-// 把 ink bbox 中心放到 (475, 512)
-title.draw(at: NSPoint(x: 475 - ink.midX, y: 512 - ink.midY))
+// 把 ink bbox 放到「组合居中」的位置：中心 x = (354+630)/2 = 492（不是 475）；y 中心 512。
+// 用 CTLineDraw + textPosition（baseline 原点，y 向上）：NSAttributedString.draw(at:)
+// 的 origin 不是 ink bbox 参考点，实测 y 会偏 76px（字母浮到图标上部）。
+let letterCenterX = (targetLeft + targetRight) / 2
+if let cg = NSGraphicsContext.current?.cgContext {
+    cg.textPosition = CGPoint(x: letterCenterX - ink.midX, y: 512 - ink.midY)
+    CTLineDraw(titleLine, cg)
+}
 NSGraphicsContext.restoreGraphicsState()
 
 if drawBar {
