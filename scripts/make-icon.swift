@@ -84,7 +84,8 @@ if ink.height > 0 {
 // 规则要求：竖条固定在 x 634–670、竖条与字母无重叠、**字母+竖条组合中心 = 512**。
 // 于是：字母右缘 = 634 − 4（gap）= 630；组合左缘 = 2×512 − 670 = 354
 // → 字母 bbox 354–630（宽 276，中心 492），按它缩字号。
-let targetRight: CGFloat = 634 - 4
+// 间距按 Stoic 的 P 规格：竖条 634 起，字母右缘 594（gap 40px）——用户反馈 4px 太挤。
+let targetRight: CGFloat = 634 - 40
 let targetLeft: CGFloat = 2 * 512 - 670
 let targetInkWidth = targetRight - targetLeft
 if ink.width > targetInkWidth {
