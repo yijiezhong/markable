@@ -71,7 +71,7 @@ private struct AnimatedAppIcon: View {
                 RoundedRectangle(cornerRadius: 1.7)
                     .fill(Color.white.opacity(on ? 0.5 : 0))
                     .frame(width: 3.4, height: 47.9)
-                    .offset(x: 13.1, y: -0.7)
+                    .offset(x: 17.3, y: -0.7)   // 竖条中心 x=697 → (697−512)/1024×96 = 17.34
             }
             .frame(width: 96, height: 96)
         }

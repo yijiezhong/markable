@@ -80,18 +80,13 @@ if ink.height > 0 {
     fontSize *= 300 / ink.height
     ink = inkBounds(fontSize)
 }
-// 宽字母（M）在高 300 时会宽到 328px，既压到竖条又不居中。
-// 规则要求：竖条固定在 x 634–670、竖条与字母无重叠、**字母+竖条组合中心 = 512**。
-// 于是：字母右缘 = 634 − 4（gap）= 630；组合左缘 = 2×512 − 670 = 354
-// → 字母 bbox 354–630（宽 276，中心 492），按它缩字号。
-// 间距按 Stoic 的 P 规格：竖条 634 起，字母右缘 594（gap 40px）——用户反馈 4px 太挤。
-let targetRight: CGFloat = 634 - 40
-let targetLeft: CGFloat = 2 * 512 - 670
-let targetInkWidth = targetRight - targetLeft
-if ink.width > targetInkWidth {
-    fontSize *= targetInkWidth / ink.width
-    ink = inkBounds(fontSize)
-}
+// 宽字母（M）在高 300 时宽 328px（bbox 311–639，中心 475）。
+// 规则里「竖条 634–670」是给窄字母 P 的数值（P 的 bbox 356–594）；对 M 若仍放 634，
+// 要么压到字母、要么把字母缩到 219 高（不符合「字形高度约 300px」）。
+// 所以按规则的意图统一：字高 300、bbox 中心 475、间距 40（P 的间距）、
+// **字母+竖条整体居中** → 竖条放在 字母右缘 + 40 → 679–715；
+// 组合 311–715 → 中心 513 ≈ 512 ✓。竖条 y 250–760 / 宽 36 / 圆角 18 不变。
+let barLeft: CGFloat = 475 + ink.width / 2 + 40
 let font = NSFont.systemFont(ofSize: fontSize, weight: .heavy)
 let title = NSAttributedString(string: letter, attributes: [.font: font, .foregroundColor: NSColor.white])
 let titleLine = CTLineCreateWithAttributedString(title)
@@ -103,10 +98,10 @@ shadow.shadowOffset = NSSize(width: 10, height: -16)
 
 NSGraphicsContext.saveGraphicsState()
 shadow.set()
-// 把 ink bbox 放到「组合居中」的位置：中心 x = (354+630)/2 = 492（不是 475）；y 中心 512。
+// 把 ink bbox 放到规则位置：中心 x = 475、y = 512。
 // 用 CTLineDraw + textPosition（baseline 原点，y 向上）：NSAttributedString.draw(at:)
 // 的 origin 不是 ink bbox 参考点，实测 y 会偏 76px（字母浮到图标上部）。
-let letterCenterX = (targetLeft + targetRight) / 2
+let letterCenterX: CGFloat = 475
 if let cg = NSGraphicsContext.current?.cgContext {
     cg.textPosition = CGPoint(x: letterCenterX - ink.midX, y: 512 - ink.midY)
     CTLineDraw(titleLine, cg)
@@ -114,8 +109,9 @@ if let cg = NSGraphicsContext.current?.cgContext {
 NSGraphicsContext.restoreGraphicsState()
 
 if drawBar {
-    // 7) 竖条：x 634–670（宽 36）、y 250–760（高 510），圆角 18，白 α 0.50
-    let barRect = NSRect(x: 634, y: 1024 - 760, width: 36, height: 510)
+    // 7) 竖条：宽 36、y 250–760（高 510），圆角 18，白 α 0.50；
+    //    x = barLeft（字母右缘 + 40）→ M 为 679–715
+    let barRect = NSRect(x: barLeft, y: 1024 - 760, width: 36, height: 510)
     let bar = NSBezierPath(roundedRect: barRect, xRadius: 18, yRadius: 18)
     NSColor.white.withAlphaComponent(0.50).setFill()
     bar.fill()
